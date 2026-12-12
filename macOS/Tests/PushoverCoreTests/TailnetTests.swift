@@ -99,6 +99,20 @@ final class TailnetTests: XCTestCase {
         XCTAssertFalse(fake.calls.flatMap { $0 }.contains(where: ["funnel", "reset", "off", "--bg"].contains))
     }
 
+    func testSharingSameBuildAgainIgnoresFileAccessTimes() async throws {
+        let app = try fixture()
+        let service = TailnetService(runner: FakeTailnet())
+        let original = try await service.start(appURL: app)
+        _ = try await service.stop()
+        let binary = app.appendingPathComponent("Contents/MacOS/PushoverAgent")
+        let modified = try binary.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        var times = [timeval(tv_sec: 100, tv_usec: 0),
+                     timeval(tv_sec: Int(try XCTUnwrap(modified).timeIntervalSince1970), tv_usec: 0)]
+        XCTAssertEqual(utimes(binary.path, &times), 0)
+        let again = try await TailnetService(runner: FakeTailnet()).start(appURL: app)
+        XCTAssertEqual(original.sha256, again.sha256)
+    }
+
     func testEmptyServeConfigurationsAcceptedButBlankCLIOutputIsNot() async {
         for value in ["{}", "null", ""] {
             let fake = FakeTailnet()

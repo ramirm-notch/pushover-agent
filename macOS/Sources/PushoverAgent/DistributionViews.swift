@@ -100,7 +100,7 @@ struct ShareView: View {
         }
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock.shield.fill").foregroundStyle(.teal).font(.title2)
-            Text("O download inclui apenas o aplicativo. As chaves e configurações ficam neste Mac. Mantenha o Mac acordado e o app aberto durante a transferência.")
+            Text("Só o app vai no ZIP. Mantenha o Mac acordado. Após fechar a janela, use o sino na barra de menus para copiar o link, encerrar o compartilhamento ou sair.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 6)
     }

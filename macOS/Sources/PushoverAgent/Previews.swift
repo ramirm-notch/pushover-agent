@@ -2,6 +2,21 @@
 import SwiftUI
 import PushoverCore
 
+/// Exercise normal AppKit close behavior without opening a port or loading a user profile.
+@MainActor func checkWindowClosure(_ model: AppModel, window: NSWindow, menuVisible: @escaping () -> Bool) {
+    guard !model.status.sharing else { return }
+    model.status = TailnetStatus(available: true, sharing: true, message: "Teste local",
+                                 url: URL(string: "https://mac.rede-exemplo.ts.net:18443/pushover/"))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        window.performClose(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            guard !window.isVisible, model.status.sharing, menuVisible() else { exit(3) }
+            print("SHARING_AFTER_CLOSE")
+            exit(0)
+        }
+    }
+}
+
 // Render the real SwiftUI hierarchy with synthetic state. No lifecycle tasks,
 // Keychain access, live network or installed profile queries.
 @MainActor func renderPreviews(at directory: URL) throws {
@@ -15,7 +30,7 @@ import PushoverCore
     let model = AppModel(hookStore: HookStore(home: home))
     model.loadedKeys = true
     for host in model.hosts { model.pluginLists[host] = [] }
-    model.status = TailnetStatus(available: true, sharing: true, message: "Link privado ativo enquanto o app estiver aberto.",
+    model.status = TailnetStatus(available: true, sharing: true, message: "O link continua ativo ao fechar a janela.",
                                  url: URL(string: "https://mac.rede-exemplo.ts.net:18443/pushover/"),
                                  sha256: String(repeating: "a1b206f4", count: 8))
     let rect = NSRect(x: 0, y: 0, width: 970, height: 730)

@@ -8,7 +8,7 @@ let files = FileManager.default
 let name = "Pushover Agent"
 let executable = "PushoverAgent"
 let identifier = "com.ramirm-notch.PushoverAgent"
-let version = "1.0.0"
+let version = "1.0.1"
 
 struct BuildError: LocalizedError {
     let message: String
@@ -150,7 +150,7 @@ func build() throws {
         "CFBundleExecutable": executable, "CFBundleIconFile": "AppIcon", "CFBundlePackageType": "APPL",
         "CFBundleVersion": version, "CFBundleShortVersionString": version,
         "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "pt_BR",
-        "LSMinimumSystemVersion": "14.0", "NSHighResolutionCapable": true,
+        "LSUIElement": true, "LSMinimumSystemVersion": "14.0", "NSHighResolutionCapable": true,
         "LSApplicationCategoryType": "public.app-category.utilities",
     ]
     let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)

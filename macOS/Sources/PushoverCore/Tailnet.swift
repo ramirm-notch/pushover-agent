@@ -122,7 +122,7 @@ public actor TailnetService {
             let (url, _) = try inspect()
             if let current {
                 guard current.lease.isRunning, current.url == url else { throw TailnetError.setup }
-                return TailnetStatus(available: true, sharing: true, message: "Link privado ativo enquanto o app estiver aberto.",
+                return TailnetStatus(available: true, sharing: true, message: "O link continua ativo ao fechar a janela.",
                                      url: url, sha256: current.server.checksum)
             }
             return TailnetStatus(available: true, message: "Tailscale conectado. Compartilhe com dispositivos autorizados da sua rede.")
@@ -146,7 +146,7 @@ public actor TailnetService {
                 let config = try configuration(cli)
                 if config.owns(url: url, proxy: proxy) {
                     current = share
-                    return TailnetStatus(available: true, sharing: true, message: "Link privado ativo enquanto o app estiver aberto.",
+                    return TailnetStatus(available: true, sharing: true, message: "O link continua ativo ao fechar a janela.",
                                          url: url, sha256: server.checksum)
                 }
                 Thread.sleep(forTimeInterval: 0.15)
@@ -244,21 +244,25 @@ public actor TailnetService {
         }
         let directories = ["Contents", "Contents/MacOS", "Contents/_CodeSignature", "Contents/Resources"]
         let permitted = ["Contents/Info.plist", "Contents/MacOS/PushoverAgent",
-                         "Contents/_CodeSignature/CodeResources", "Contents/Resources/Assets.car"]
+                         "Contents/_CodeSignature/CodeResources", "Contents/Resources/AppIcon.icns"]
+        var names: [String] = []
         for case let name as String in entries {
             let type = entries.fileAttributes?[.type] as? FileAttributeType
             if type == .typeDirectory, directories.contains(name) { continue }
-            let icon = name.hasPrefix("Contents/Resources/") && name.hasSuffix(".icns")
-            guard type == .typeRegular, permitted.contains(name) || icon else { throw TailnetError.unexpectedFiles }
+            guard type == .typeRegular, permitted.contains(name) else { throw TailnetError.unexpectedFiles }
+            names.append(app.lastPathComponent + "/" + name)
         }
         let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: directory) }
         let archive = directory.appendingPathComponent("Pushover-Agent-Mac.zip")
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        task.environment = ["PATH": "/usr/bin:/bin"]
-        task.arguments = ["-c", "-k", "--norsrc", "--noextattr", "--keepParent", app.path, archive.path]
+        // Enumerate only the validated files. Exclude Unix access time and uid/gid
+        // so merely running the app cannot change the advertised checksum.
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        task.currentDirectoryURL = app.deletingLastPathComponent()
+        task.environment = ["PATH": "/usr/bin:/bin", "TZ": "UTC"]
+        task.arguments = ["-q", "-X", "-y", "-MM", archive.path] + names.sorted()
         task.standardError = FileHandle.nullDevice
         try task.run()
         task.waitUntilExit()

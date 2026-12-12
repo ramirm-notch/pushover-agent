@@ -17,7 +17,12 @@ final class AppModel: ObservableObject {
     @Published var pluginLists: [Host: [PluginEntry]] = [:]
     @Published var pluginErrors: [Host: String] = [:]
     @Published var backup: Set<Host> = []
-    @Published var status = TailnetStatus()
+    var onSharingChanged: ((Bool) -> Void)?
+    @Published var status = TailnetStatus() {
+        didSet {
+            if oldValue.sharing != status.sharing { onSharingChanged?(status.sharing) }
+        }
+    }
     @Published var scheduled = false
     @Published var nativeSchedule = false
     @Published var busy = false
@@ -36,6 +41,7 @@ final class AppModel: ObservableObject {
     private let store = PreferenceStore()
     private let share = TailnetService()
     private var started = false
+    private var monitor: Task<Void, Never>?
 
     init(hookStore: HookStore = HookStore()) {
         self.hookStore = hookStore
@@ -44,25 +50,34 @@ final class AppModel: ObservableObject {
     func start() async {
         guard !started else { return }
         started = true
-        let sharing = CommandLine.arguments.contains("--share-on-launch")
+        let inMenu = CommandLine.arguments.contains("--share-in-menu")
+        let sharing = inMenu || CommandLine.arguments.contains("--share-on-launch")
         if sharing { page = .tailnet }
         do { preferences = try store.load() }
         catch { settingsError = "Não foi possível ler alerts.json. Corrija o arquivo e reabra o app." }
         if sharing { await setSharing(true) } else { status = await share.status() }
         await reload()
-        while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            if status.sharing, !busy { status = await share.status() }
-        }
     }
 
     func setSharing(_ value: Bool) async {
         busy = true
+        monitor?.cancel()
+        monitor = nil
         defer { busy = false }
         do {
             if value {
                 _ = try requireInstalledApp()
                 status = try await share.start(appURL: Bundle.main.bundleURL)
+                // This task belongs to the app, independent of a window's lifetime.
+                monitor = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                        guard let self, self.status.sharing else { return }
+                        if self.busy { continue }
+                        let state = await self.share.status()
+                        if !Task.isCancelled { self.status = state }
+                    }
+                }
             } else {
                 status = try await share.stop()
             }

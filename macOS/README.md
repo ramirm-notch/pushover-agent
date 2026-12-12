@@ -9,7 +9,7 @@ O aplicativo é escrito em Swift e SwiftUI. O mesmo executável processa os even
 3. Descompacte e mova **Pushover Agent.app** para **Aplicativos** ou **~/Applications**. A assinatura é local (ad hoc), sem notarização da Apple. Se o Gatekeeper bloquear a abertura, solicite uma distribuição assinada e notarizada ou compile o código revisado localmente.
 4. **Pushover → Carregar ou configurar chaves** abre o Acesso às Chaves. Informe a chave do usuário, o token padrão e os tokens opcionais por agente. Clique em **Salvar chaves**. **Enviar teste** envia um alerta real.
 5. Selecione o agente na barra lateral. Caso uma cópia anterior do plugin esteja ativa, desative-a primeiro. Clique em **Instalar hooks**. Revise pessoalmente os comandos no aplicativo de origem e inicie uma sessão nova. No Codex, procure **Configurações → Hooks** e revise **Stop** e **SessionEnd** para os alertas padrão. **PermissionRequest** é opcional.
-6. Para interromper o download, clique em **Tailnet → Encerrar** ou saia do app de origem. As instalações de destino continuam funcionando de forma independente.
+6. Fechar a janela mantém o link na barra de menus, no ícone do sino. No Mac de origem, use o sino para copiar o endereço, reabrir o app, **Encerrar compartilhamento** ou **Sair do Pushover Agent**. As duas últimas opções interrompem o download. As instalações de destino continuam funcionando de forma independente.
 
 O link requer que o Mac de origem permaneça ligado, acordado e conectado, com o app aberto. O Tailscale Serve usa HTTPS na porta 18443, o nome MagicDNS do Mac e as permissões da rede. A primeira conexão pode levar alguns segundos para obter o certificado. Qualquer dispositivo que já tenha acesso a essa porta na Tailnet pode baixar o pacote. O app não ativa o Funnel, não altera as regras da rede e não executa comandos nas máquinas de destino. O ZIP contém somente o app. Nunca inclua o endereço privado, credenciais ou arquivos de configuração em issues ou commits.
 
@@ -48,8 +48,12 @@ codesign --verify --strict --all-architectures "macOS/dist/Pushover Agent.app"
 
 O empacotador monta as duas arquiteturas e assina a versão local. Para instalar em um Mac novo, copie o bundle verificado para `~/Applications`. Preserve qualquer instalação existente até verificar o caminho e confirmar a substituição. Nunca aprove os hooks pelo usuário nem replique credenciais.
 
+Com o app encerrado, inicie um compartilhamento autorizado diretamente na barra de menus com `open "$HOME/Applications/Pushover Agent.app" --args --share-in-menu`. O comando não cria uma tarefa de início de sessão. Se o app já estiver aberto, use **Tailnet → Criar link**.
+
 Um pedido que pode ser enviado ao agente da máquina de destino segue abaixo.
 
 > Compile o Pushover Agent pelo guia macOS/README.md desta revisão, rode os testes, verifique a assinatura e instale o app em ~/Applications. Se já existir uma instalação, confira a versão e os hooks antes de substituí-la. Abra o app e indique onde configurar o Pushover e revisar os hooks. Preserve as integrações de terceiros. Não envie notificações de teste nem compartilhe credenciais.
 
 Para verificar a instalação do plugin opcional sem modificá-la, execute `"$HOME/Applications/Pushover Agent.app/Contents/MacOS/PushoverAgent" --plugin-status`.
+
+Para testar a janela em uma sessão gráfica de desenvolvimento, execute `swift run --package-path macOS PushoverAgent --check-window` com a configuração de depuração. O teste usa uma URL fictícia sem abrir uma porta, fecha a janela e verifica se o sino continua ativo após seis segundos. Confira a saída `SHARING_AFTER_CLOSE`.
