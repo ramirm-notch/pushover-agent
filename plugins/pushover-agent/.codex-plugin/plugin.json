@@ -1,7 +1,7 @@
 {
   "name": "pushover-agent",
-  "version": "0.2.4",
-  "description": "Send Pushover notifications when a Codex session ends or needs user input.",
+  "version": "0.3.0",
+  "description": "Send Pushover notifications when Codex asks for input or ends a session.",
   "author": {
     "name": "PluginPushover contributors"
   },
@@ -10,8 +10,8 @@
   "hooks": "./hooks.json",
   "interface": {
     "displayName": "Pushover Agent",
-    "shortDescription": "Mobile alerts when a Codex session ends or needs input.",
-    "longDescription": "Sends a Pushover alert when a Codex session ends, requests approval, or needs an answer. Repeated calls for the same event send one alert. Notifications include a conversation link when available.",
+    "shortDescription": "Mobile alerts for Codex questions and session endings.",
+    "longDescription": "Sends a Pushover alert when Codex asks for input and once when a session ends. Tool approval alerts are opt-in. Notifications include a conversation link when available.",
     "developerName": "PluginPushover contributors",
     "category": "Productivity",
     "capabilities": ["Lifecycle hooks", "Notifications"],

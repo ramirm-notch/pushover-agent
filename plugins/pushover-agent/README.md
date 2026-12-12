@@ -1,8 +1,10 @@
 # Pushover Agent
 
-Pushover Agent sends mobile notifications when Codex ends a session or waits for user action. It supports Codex, Claude Code, and Cursor directly and exposes a host-neutral command that any agent with lifecycle hooks can call.
+Pushover Agent sends mobile notifications when Codex asks for input or ends a session. It supports Codex, Claude Code, and Cursor directly and exposes a host-neutral command that any agent with lifecycle hooks can call.
 
-Codex alerts once per thread when its session ends (`SessionEnd`), and once for each distinct approval request (`PermissionRequest`) or turn that ends asking you for input (`Stop`). Tool progress, optional offers in a final answer, and ordinary turn endings stay silent. A session ends when Codex closes or the conversation is archived or deleted. An idle session can also end after 30 minutes with no client viewing it. Claude Code, Cursor, and generic hosts keep their existing notification behavior.
+Codex hooks alert once per turn when the current final response asks for input (`Stop`) and once per thread when the session ends (`SessionEnd`). Ordinary turn endings, tool progress and optional offers stay silent. A session ends when Codex closes or the conversation is archived or deleted. An idle session can also end after 30 minutes with no client viewing it.
+
+**Starting in 0.3.0, Codex tool approval alerts are off by default.** The [Codex approval hook](https://developers.openai.com/codex/hooks/#permissionrequest) runs before the approval decision, so it can fire even when a request is handled automatically. Manual approvals still appear in Codex. To get a mobile alert for every distinct request again, set `PUSHOVER_CODEX_NOTIFY_PERMISSIONS=1` in the environment that launches Codex. Claude Code, Cursor, and generic hosts keep their existing behavior.
 
 The notification contains the agent's last message, the project name, and a conversation URL when available. The same URL is also set as Pushover's **Open conversation** action.
 
@@ -64,18 +66,50 @@ Links must be absolute web or application URLs in `scheme://host/...` form, with
 
 ## Install in Codex
 
-From the repository root:
+Use Node.js 18+, Git, and the Codex CLI. Set up [Pushover credentials](#requirements) separately on each machine. The installer and updater do not manage credentials.
+
+### Automatic updates on macOS
+
+Run this once per Mac from a directory where `pushover-agent-stable` does not yet exist.
+
+```sh
+git clone --depth 1 --branch codex/stable https://github.com/ramirm-notch/pushover-agent.git pushover-agent-stable &&
+  cd pushover-agent-stable &&
+  node install.mjs install --auto
+```
+
+This installs `pushover-agent@personal` from the [stable branch](https://github.com/ramirm-notch/pushover-agent/tree/codex/stable). A per-user LaunchAgent checks for updates at login and every six hours. Only Codex receives these updates.
+
+The installer can migrate a local `personal` marketplace containing only Pushover Agent. It stops if `personal` points to an unrelated source or another copy of the plugin is active. Check `codex plugin marketplace list` and `codex plugin list` before resolving a conflict. Keep only `pushover-agent@personal` active in Codex.
+
+### Review the hooks
+
+Restart the desktop app and open **Settings → Hooks**, or use `/hooks` in the CLI. Review and trust `Stop` for input requests and `SessionEnd` for one alert per thread. Leave `PermissionRequest` inactive unless you opted into tool approval alerts. Start a new task.
+
+When an update changes a bundled script, [Codex requires a new review](https://learn.chatgpt.com/docs/hooks#plugin-bundled-hooks). Affected hooks stay silent until you trust them again. The updater never grants trust. A successful installation does not verify mobile delivery.
+
+### Manage updates
+
+Run these commands from the cloned directory. Each command returns JSON.
+
+| Command | Purpose |
+| --- | --- |
+| `node install.mjs install` | Install without scheduling automatic updates. |
+| `node install.mjs install --auto` | Install and enable automatic updates on macOS. |
+| `node install.mjs update` | Check for and apply an update now. |
+| `node install.mjs status` | Check the installed version. |
+| `node install.mjs disable-auto` | Stop scheduled checks and keep the plugin installed. |
+
+### Local development
+
+To test an unpublished checkout, use a separate Codex profile and run these commands from the repository root.
 
 ```sh
 codex plugin marketplace add .
 codex plugin add pushover-agent@personal
 ```
 
-Restart the Codex desktop app after installation. In the Codex CLI, open `/hooks` to review and trust the `SessionEnd`, `Stop`, and `PermissionRequest` hooks, then start a new task. Codex can ask you to review a hook again when its definition changes.
-
-Versions before 0.2.0 did not declare their hooks to Codex, so Codex never ran them. To upgrade, run `codex plugin add pushover-agent@personal` again, then restart Codex and start a new task.
-
-Install the plugin from one Codex marketplace. Keep `pushover-agent@personal` and remove the duplicate Codex plugin and marketplace with `codex plugin remove pushover-agent@pushover-agent` and `codex plugin marketplace remove pushover-agent`. This does not remove the Claude Code installation.
+To refresh the local copy, run `codex plugin add pushover-agent@personal` again and [review the hooks](#review-the-hooks). Versions before 0.2.0 did not declare their hooks to Codex.
 
 Copies of 0.2.4 and newer running under the same local user and temporary directory share empty deduplication markers. Codex supplies the thread and turn identifiers. A completion marker is kept for the thread until the system clears the temporary files. An explicit HTTP client error allows a later invocation to send the event again. After a timeout or lost connection the marker stays because Pushover may have received the request.
 
@@ -127,7 +161,7 @@ node plugins/pushover-agent/scripts/pushover-notify.mjs \
   --url "https://example.com/conversation/123"
 ```
 
-Codex's legacy `notify` setting passes a turn-complete event as one JSON argument. This route alerts only when the current final message asks for input. Use the plugin hooks for approval requests and session completion.
+Codex's legacy `notify` setting passes a turn-complete event as one JSON argument. This route alerts only when the current final message asks for input. Use the plugin hooks for session completion and optional approval alerts.
 
 ```toml
 notify = ["node", "/absolute/path/to/PluginPushover/plugins/pushover-agent/scripts/pushover-notify.mjs"]
@@ -143,6 +177,7 @@ This makes the notification engine portable, but each agent must expose a lifecy
 | `PUSHOVER_SOUND` | Select a Pushover sound. |
 | `PUSHOVER_PRIORITY` | Use `-2`, `-1`, `0`, or `1`. Emergency priority `2` requires retry/expiry settings that this plugin does not support. |
 | `PUSHOVER_TITLE_PREFIX` | Prefix every notification title. |
+| `PUSHOVER_CODEX_NOTIFY_PERMISSIONS=1` | Enable Codex tool approval alerts, including requests handled automatically. |
 | `PUSHOVER_NOTIFY_SUBAGENTS=1` | Enable notifications for subagent events passed by generic hosts. |
 | `PUSHOVER_DRY_RUN=1` | Print the normalized notification without sending it. |
 | `PUSHOVER_FAIL_HARD=1` | Return a failure exit code if notification delivery fails. |

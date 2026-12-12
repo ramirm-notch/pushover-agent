@@ -45,3 +45,9 @@ Expect JSON with `state: "input"`, `host: "my-agent"`, a “needs input” title
 Use the [product README](plugins/pushover-agent/README.md) as the single source for installation, credentials, settings, and conversation-link precedence. Installation is a separate action from source validation; changing a hook file here does not update an installed plugin. After an authorized installation, use a new host session to verify it.
 
 Before handoff, review the diff and report the user outcome, checks passed/failed, unexercised boundaries, and blockers separately from optional improvements. A failing relevant regression or broken package path blocks the change. Missing phone evidence blocks a claim of live delivery, not a clearly scoped local fix. Verify Git status and branch before claiming merge readiness; a source copy without `.git` has no branch or remote evidence. Stop once the scoped outcome is verified; merge and release still require authorization.
+
+## Publish a tested version
+
+With release authorization, bump all four version fields together, run the suite and push the reviewed commit to a development branch. After CI passes, push a new annotated tag matching the package version, such as `v0.3.0`. Do not move an existing tag. The tag workflow repeats the Node 18 and 24 tests, checks the version, fast-forwards `codex/stable`, and publishes `install.mjs` and `SHA256SUMS` on GitHub Releases. Only the tag job has write access. Keep the release history linear so the fast-forward succeeds.
+
+Verify the published installer with temporary `HOME` and `CODEX_HOME` directories. Run `node install.mjs install`, then `update` and `status` in that profile. Expect the tagged version, `source: "stable"` and `enabled: true`. Use a real user profile for `--auto` only when authorized. Test launchd with an injected runner in the suite. The installer never grants trust or sends a notification.

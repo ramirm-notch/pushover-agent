@@ -21,3 +21,29 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: npm --prefix plugins/pushover-agent test
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: pushover-agent-stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check the version and publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version plugins/pushover-agent/package.json)
+          [[ "$GITHUB_REF_NAME" == "v$version" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum install.mjs > SHA256SUMS
+          git push origin HEAD:refs/heads/codex/stable
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Pushover Agent $version" \
+            --notes "Install with Node.js 18+, Git and the Codex CLI. Download install.mjs and SHA256SUMS, verify the checksum, then run \`node install.mjs install --auto\` on macOS. Review Stop and SessionEnd in Codex. [Setup and update guide](https://github.com/ramirm-notch/pushover-agent/blob/$GITHUB_REF_NAME/plugins/pushover-agent/README.md#install-in-codex)." \
+            install.mjs SHA256SUMS

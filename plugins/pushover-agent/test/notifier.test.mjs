@@ -96,6 +96,17 @@ async function capture(payload, extraEnv = {}, statusCode = 200, args = []) {
   }, statusCode);
 }
 
+function testWithTempDirectory(name, run) {
+  test(name, async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pushover-agent-test-"));
+    try {
+      await run(directory);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
+
 test("sends a question notification with a mobile URL", async () => {
   const { form } = await capture({
     hook_event_name: "Stop",
@@ -121,9 +132,7 @@ test("Codex Stop completion does not notify for an ordinary turn end", async () 
   assert.equal(stdout, "");
 });
 
-test("Codex ignores tool progress, repeated Stop hooks and stale or optional questions", async (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pushover-agent-test-"));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+testWithTempDirectory("Codex ignores tool progress, repeated Stop hooks and stale or optional questions", async (directory) => {
   const transcript = path.join(directory, "transcript.jsonl");
   fs.writeFileSync(transcript, JSON.stringify({ role: "assistant", content: "Which deployment should I use?" }));
   const cases = [
@@ -132,11 +141,25 @@ test("Codex ignores tool progress, repeated Stop hooks and stale or optional que
     { hook_event_name: "Stop", last_assistant_message: null, transcript_path: transcript },
     { hook_event_name: "Stop", last_assistant_message: "Atualizei o guia da pergunta ‘Should I retry?’ com um exemplo." },
     { hook_event_name: "Stop", last_assistant_message: "Tudo concluído. Quer que eu faça também a publicação?" },
+    { hook_event_name: "Stop", last_assistant_message: "Updated the example `Retry?`" },
+    { hook_event_name: "Stop", last_assistant_message: "Tests passed\nWould you like me to run another check?" },
+    { hook_event_name: "Stop", last_assistant_message: "All done. Anything else?" },
+    { hook_event_name: "Stop", last_assistant_message: "Tudo pronto. Mais alguma coisa?" },
+    { hook_event_name: "Stop", last_assistant_message: "The original message was\n\n> Should I try again?" },
   ];
   const results = await Promise.all(cases.map((event) => runScript(["--host", "Codex"], JSON.stringify({
     session_id: "thread-123", turn_id: "turn-123", ...event,
   }), { PUSHOVER_DRY_RUN: "1" })));
-  assert.deepEqual(results.map(({ stdout, stderr }) => Boolean(stdout || stderr)), [false, false, false, false, false]);
+  results.forEach((result, index) => {
+    assert.deepEqual(result, { stdout: "", stderr: "" }, JSON.stringify(cases[index]));
+  });
+});
+
+test("Codex still alerts for a direct question containing inline code", async () => {
+  const { stdout } = await runScript(["--host", "Codex"], JSON.stringify({
+    hook_event_name: "Stop", last_assistant_message: "Which branch should I use, `main` or `release`?",
+  }), { PUSHOVER_DRY_RUN: "1" });
+  assert.equal(JSON.parse(stdout).state, "input");
 });
 
 test("Codex Stop alerts when its final message needs action in Portuguese", async () => {
@@ -145,6 +168,35 @@ test("Codex Stop alerts when its final message needs action in Portuguese", asyn
     last_assistant_message: "Os testes passaram.\n\nPreciso que você confirme a versão para publicar.",
   }), { PUSHOVER_DRY_RUN: "1" });
   assert.equal(JSON.parse(stdout).state, "input");
+});
+
+testWithTempDirectory("Codex alerts for a direct question and one session end, ignoring approval bursts by default", async (directory) => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(pluginRoot, "hooks.json"), "utf8"));
+  const session = { session_id: "thread-123", turn_id: "turn-123", cwd: "/work/my-project" };
+  await withReceiver(async (forms, env) => {
+    const isolatedEnv = { ...env, TMPDIR: directory, TMP: directory, TEMP: directory, PLUGIN_ROOT: pluginRoot };
+    const invoke = (event, payload) => runScript([], JSON.stringify({
+      ...session, hook_event_name: event, ...payload,
+    }), isolatedEnv, hooks[event][0].hooks[0].command);
+
+    await Promise.all(["ls", "pwd", "git status"].map((command) => invoke("PermissionRequest", {
+      tool_name: "Bash", tool_input: { command }, permission_mode: "default",
+    })));
+    await invoke("Stop", { last_assistant_message: "Checks passed." });
+    await invoke("Stop", { last_assistant_message: "Which deployment should I use?" });
+    await Promise.all([invoke("SessionEnd", { reason: "other" }), invoke("SessionEnd", { reason: "other" })]);
+    assert.deepEqual(forms.map((form) => form.get("title")), [
+      "Codex needs input — my-project", "Codex finished — my-project",
+    ]);
+    assert.match(forms[0].get("message"), /^Which deployment should I use\?/);
+  });
+});
+
+test("disabled Codex permission alerts skip credentials and link processing", async () => {
+  const result = await runScript(["--host", "Codex"], JSON.stringify({
+    hook_event_name: "PermissionRequest", conversation_url: "invalid", message: "Approve this?",
+  }), { PUSHOVER_CODEX_NOTIFY_PERMISSIONS: "0", PUSHOVER_FAIL_HARD: "1" });
+  assert.deepEqual(result, { stdout: "", stderr: "" });
 });
 
 test("Codex SessionEnd sends a final session notification", async () => {
@@ -161,9 +213,7 @@ test("Codex SessionEnd sends a final session notification", async () => {
   assert.match(notice.message, /session ended/i);
 });
 
-test("concurrent Codex plugin copies deliver each approval and session end once", async (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pushover-agent-test-"));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+testWithTempDirectory("concurrent Codex plugin copies deliver each opted-in approval and session end once", async (directory) => {
   const secondCopy = path.join(directory, "other-marketplace");
   fs.cpSync(pluginRoot, secondCopy, { recursive: true });
   const { hooks } = JSON.parse(fs.readFileSync(path.join(pluginRoot, "hooks.json"), "utf8"));
@@ -175,7 +225,10 @@ test("concurrent Codex plugin copies deliver each approval and session end once"
   const end = { ...session, hook_event_name: "SessionEnd", reason: "other" };
 
   await withReceiver(async (forms, env) => {
-    const isolatedEnv = { ...env, TMPDIR: directory, TMP: directory, TEMP: directory };
+    const isolatedEnv = {
+      ...env, TMPDIR: directory, TMP: directory, TEMP: directory,
+      PUSHOVER_CODEX_NOTIFY_PERMISSIONS: "1",
+    };
     const invoke = (event, root = pluginRoot) => runScript([], JSON.stringify(event), {
       ...isolatedEnv, PLUGIN_ROOT: root,
     }, hooks[event.hook_event_name][0].hooks[0].command);
@@ -204,9 +257,7 @@ test("concurrent Codex plugin copies deliver each approval and session end once"
   });
 });
 
-test("an explicitly rejected Codex notification can be sent by a later invocation", async (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pushover-agent-test-"));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+testWithTempDirectory("an explicitly rejected Codex notification can be sent by a later invocation", async (directory) => {
   const env = { TMPDIR: directory, TMP: directory, TEMP: directory };
   const event = { hook_event_name: "SessionEnd", session_id: "thread-123", host: "Codex" };
   const { stderr } = await capture(event, env, 429);
@@ -350,6 +401,7 @@ test("declared host hooks send input alerts with the correct host and conversati
         // Cursor exports both plugin-root variables, so it must not be mistaken for Claude Code.
         const { stdout } = await runScript([], JSON.stringify(payload), {
           PUSHOVER_DRY_RUN: "1",
+          PUSHOVER_CODEX_NOTIFY_PERMISSIONS: "1",
           PLUGIN_ROOT: pluginRoot,
           CLAUDE_PLUGIN_ROOT: pluginRoot,
           ...(host === "Cursor" && { CURSOR_PLUGIN_ROOT: pluginRoot, CURSOR_VERSION: "2.0.0" }),

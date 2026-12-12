@@ -14,7 +14,9 @@ const MAX_URL = 512;
 const DEFAULT_API_URL = "https://api.pushover.net/1/messages.json";
 const QUESTION_END = /\?\s*[*_`.)\]]*$/u;
 const CODEX_TURN_EVENTS = new Set(["stop", "agent-turn-complete"]);
-const CODEX_ALERT_EVENTS = new Set(["permissionrequest", "sessionend", "complete", "completed", "input", "stopped", "subagentstop"]);
+const CODEX_ALERT_EVENTS = new Set(["sessionend", "complete", "completed", "input", "stopped", "subagentstop"]);
+// PermissionRequest fires before Codex knows whether a person will see a prompt.
+if (isTruthy(process.env.PUSHOVER_CODEX_NOTIFY_PERMISSIONS)) CODEX_ALERT_EVENTS.add("permissionrequest");
 
 function first(...values) {
   return values.find((value) => typeof value === "string" && value.trim())?.trim() || "";
@@ -141,7 +143,11 @@ function looksLikeQuestion(text) {
 }
 
 function codexTurnRequestsInput(message) {
-  const sentence = message.slice(-800).split(/\n\s*\n|(?<=[.!?])\s+/u).at(-1).replace(/^[\s*_>`-]+/u, "");
+  const line = message.slice(-800).split("\n").at(-1).trim();
+  if (line.startsWith(">")) return false;
+  // Ignore punctuation inside code examples while keeping questions about inline identifiers.
+  const sentence = line.replace(/`[^`]*`/gu, "…").split(/(?<=[.!?])\s+/u).at(-1).replace(/^[\s*_-]+/u, "");
+  if (/^(?:anything else|mais alguma coisa)\s*\?/iu.test(sentence)) return false;
   if (/^(?:if you (?:want|prefer)|would you like me to|do you want me to|want me to|se (?:quiser|preferir)|quer que eu|gostaria que eu|posso (?:também|ajudar))\b/iu.test(sentence)) return false;
   return QUESTION_END.test(sentence)
     || /^(?:(?:please,?|(?:can|could|would) you) (?:choose|confirm|provide|tell me|approve|select|send|reply|answer)|i need (?:your|you to)|waiting for your)(?=\s|[.!?,]|$)/iu.test(sentence)
