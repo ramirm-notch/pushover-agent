@@ -8,6 +8,8 @@ Before editing, reproduce the outcome and follow its callers through the shared 
 
 ## Setup and essential checks
 
+For the native macOS application, run `swift test --package-path macOS` and `swift macOS/Build.swift` on a Mac. See the [Swift app guide](macOS/README.md) for the distribution and local verification steps. Use fake secrets and isolated profiles. Keep Tailnet addresses, installation archives and live hook files out of commits.
+
 Install Node.js 18+ and npm. There are no dependencies, build step, credentials, or host installations required for the automated suite. From the repository root:
 
 ```sh

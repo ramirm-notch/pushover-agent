@@ -11,3 +11,7 @@ node_modules/
 .DS_Store
 /.codex/
 /.claude/
+
+/macOS/.build/
+/macOS/dist/
+/macOS/.swiftpm/

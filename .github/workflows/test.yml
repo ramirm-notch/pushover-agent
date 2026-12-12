@@ -6,6 +6,17 @@ permissions:
   contents: read
 
 jobs:
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: swift test --package-path macOS
+      - run: swift macOS/Build.swift
+      - run: codesign --verify --strict --all-architectures "macOS/dist/Pushover Agent.app"
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -23,7 +34,7 @@ jobs:
       - run: npm --prefix plugins/pushover-agent test
 
   release:
-    needs: test
+    needs: [test, swift]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
